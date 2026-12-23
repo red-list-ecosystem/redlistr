@@ -37,3 +37,54 @@ test_that("minimum percent rule fails when using geocentric coordinates", {
 
   expect_error(getAOO(sp_points, 1))
 })
+
+test_that("AOO grid cells are square with cell_size dimensions and area", {
+  cell_size <- 2000
+
+  expect_square_cells <- function(grid, size) {
+    expect_equal(as.numeric(st_area(grid)), rep(size^2, nrow(grid)))
+    bboxes <- lapply(st_geometry(grid), st_bbox)
+    expect_equal(vapply(bboxes, function(b) unname(b["xmax"] - b["xmin"]), numeric(1)), rep(size, nrow(grid)))
+    expect_equal(vapply(bboxes, function(b) unname(b["ymax"] - b["ymin"]), numeric(1)), rep(size, nrow(grid)))
+  }
+
+  # Distribution smaller than a single cell (issue #40)
+  small_pts <- st_as_sf(
+    data.frame(easting = c(498039, 498471), northing = c(221888, 222409)),
+    coords = c("easting", "northing"),
+    crs = 27700
+  )
+  aoo_small <- getAOO(small_pts, cell_size = cell_size, jitter = 0, bottom_1pct_rule = FALSE)
+  expect_equal(aoo_small@AOO, 1)
+  expect_square_cells(aoo_small@grid, cell_size)
+
+  # Single point (zero-width/height extent)
+  aoo_single <- getAOO(small_pts[1, ], cell_size = cell_size, jitter = 0, bottom_1pct_rule = FALSE)
+  expect_equal(aoo_single@AOO, 1)
+  expect_square_cells(aoo_single@grid, cell_size)
+
+  # Extent larger than cell_size that is not a multiple of cell_size (with and without jitter)
+  rect_pts <- st_as_sf(
+    data.frame(easting = c(498000, 503000), northing = c(220000, 223000)),
+    coords = c("easting", "northing"),
+    crs = 27700
+  )
+  aoo_rect <- getAOO(rect_pts, cell_size = cell_size, jitter = 0, bottom_1pct_rule = FALSE)
+  expect_square_cells(aoo_rect@grid, cell_size)
+
+  set.seed(42)
+  aoo_jittered <- getAOO(rect_pts, cell_size = cell_size, jitter = 1, n_jitter = 5, bottom_1pct_rule = FALSE)
+  expect_square_cells(aoo_jittered@grid, cell_size)
+
+  # SpatRaster with extent not a multiple of cell_size
+  r <- rast(nrows = 10, ncols = 10, crs = "+proj=utm +zone=55 +south +datum=WGS84 +units=m +no_defs")
+  values(r) <- 1
+  aoo_rast <- getAOO(r, cell_size = 100, jitter = 0)
+  expect_square_cells(aoo_rast@grid, 100)
+
+  # Invalid cell_size values fail with validation error
+  expect_error(getAOO(small_pts, cell_size = Inf), "positive finite")
+  expect_error(getAOO(small_pts, cell_size = 0), "positive finite")
+  expect_error(getAOO(small_pts, cell_size = -1), "positive finite")
+  expect_error(getAOO(small_pts, cell_size = NA), "positive finite")
+})
