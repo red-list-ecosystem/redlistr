@@ -20,7 +20,31 @@
 #'   <https://iucnrle.org/>
 
 createGrid <- function(input_data, cell_size = 10000){
-  grid <- terra::rast(terra::ext(input_data), res = cell_size, crs = terra::crs(input_data))
+  if (!is.numeric(cell_size) || length(cell_size) != 1 || !is.finite(cell_size) || cell_size <= 0) {
+    stop("`cell_size` must be a single positive finite number.")
+  }
+
+  ext_in <- terra::ext(input_data)
+  dx <- terra::xmax(ext_in) - terra::xmin(ext_in)
+  dy <- terra::ymax(ext_in) - terra::ymin(ext_in)
+
+  ncols <- max(1L, ceiling(dx / cell_size))
+  nrows <- max(1L, ceiling(dy / cell_size))
+
+  pad_x <- (ncols * cell_size - dx) / 2
+  pad_y <- (nrows * cell_size - dy) / 2
+  xmin <- terra::xmin(ext_in) - pad_x
+  ymin <- terra::ymin(ext_in) - pad_y
+
+  grid <- terra::rast(
+    nrows = nrows,
+    ncols = ncols,
+    xmin = xmin,
+    xmax = xmin + ncols * cell_size,
+    ymin = ymin,
+    ymax = ymin + nrows * cell_size,
+    crs = terra::crs(input_data)
+  )
   grid.expanded <- terra::extend(grid, c(2,2)) # grow the grid by 2 each way
   grid.expanded[] <- 1:(ncell(grid.expanded))  # number the cells
   return (grid.expanded)
